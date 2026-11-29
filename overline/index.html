@@ -81,6 +81,9 @@ html,body{overflow-x:hidden}
 details{color:var(--muted);font-size:14px}
 details summary{cursor:pointer;color:var(--fg);font-weight:600}
 details ul{padding-left:18px;margin:8px 0 0;display:flex;flex-direction:column;gap:4px}
+.wait{color:var(--muted);text-align:center;font-size:15px}
+.notice{border-color:var(--brass);color:var(--fg)}
+.link{font-family:var(--num);font-size:12px;word-break:break-all;color:var(--muted);user-select:all}
 .result{font-family:var(--display);font-size:28px;text-align:center;line-height:1.2}
 .deckinfo{font-size:12px;color:var(--muted);text-align:right}
 @media (prefers-reduced-motion:reduce){.die.rolling{animation:none}.card.pick:hover{transform:none}}
@@ -92,27 +95,44 @@ details ul{padding-left:18px;margin:8px 0 0;display:flex;flex-direction:column;g
 <script>
 const DECK_SPEC=[[7,1],[6,2],[5,3],[4,4],[3,5],[2,6],[1,7],[-1,7]];
 const KEY='overline-save-v1';
-let s=null;
+const DOC='games/main';
+let s=null;            // the game state (shared doc online, localStorage on one phone)
+let mode='loading';    // 'loading' | 'online' | 'local'
+let db=null, uid=null, ref=null, canWrite=null, writeError='', slow=false, writing=false;
 
 function freshGame(names,start){
   return {phase:'setup',names,chips:[start,start],start,pot:0,round:0,starter:0,limit:null,
     deck:[],hands:[[],[]],bet:[0,0],acted:[false,false],cap:0,stayed:[false,false],
-    actor:0,viewer:null,picked:[false,false],folded:null,result:null,log:[]};
+    actor:0,viewer:null,picked:[false,false],folded:null,result:null,log:[],seats:[null,null],rev:0};
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
-function load(){try{const t=localStorage.getItem(KEY);return t?JSON.parse(t):null}catch(e){return null}}
 function log(t){s.log.unshift(t);s.log=s.log.slice(0,40)}
-const N=p=>s.names[p], O=p=>1-p;
+const N=p=>s.names[p]||'상대', O=p=>1-p;
 const sum=h=>h.reduce((a,c)=>a+c.v,0);
 const ante=()=>1+Math.floor((s.round-1)/3);
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function buildDeck(){const d=[];DECK_SPEC.forEach(([v,n])=>{for(let i=0;i<n;i++)d.push(v)});return shuffle(d)}
+const mySeat=()=>mode==='online'&&s?s.seats.indexOf(uid):-1;
+
+/* ---------- saving ---------- */
+async function commit(){
+  if(mode==='local'){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){};return render()}
+  s.rev=(s.rev||0)+1; render();
+  writing=true;
+  try{await ref.set(JSON.parse(JSON.stringify(s)));writeError=''}
+  catch(e){
+    if(e&&e.code==='unavailable'){try{await new Promise(r=>setTimeout(r,400+Math.random()*600));await ref.set(JSON.parse(JSON.stringify(s)));writeError=''}catch(e2){writeError='저장이 안 됐어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'}}
+    else if(e&&e.code==='invalid_argument'){canWrite=false;writeError='이 계정은 게임을 바꿀 권한이 없어요. 링크 주인이 공유 메뉴에서 편집할 수 있게 초대해야 해요.'}
+    else writeError='저장이 안 됐어요. 잠시 뒤 다시 눌러 주세요.';
+  }
+  writing=false; render();
+}
 
 /* ---------- flow ---------- */
 function newRound(){
   s.round++; s.phase='roll'; s.limit=null; s.hands=[[],[]]; s.folded=null; s.result=null;
-  s.stayed=[false,false]; s.picked=[false,false]; s.viewer=null;
+  s.stayed=[false,false]; s.picked=[false,false]; s.viewer=null; s.deck=[];
   if(s.round>1) s.starter=O(s.starter);
+  s.actor=s.starter;
 }
 function rollDie(){
   s.limit=5+Math.floor(Math.random()*8);
@@ -132,7 +152,7 @@ function pickReveal(i){
 function startBet(ph){
   s.phase=ph; s.bet=[0,0]; s.acted=[false,false];
   s.cap=Math.min(s.chips[0],s.chips[1]);
-  if(s.cap===0){log(ph==='bet1'?'칩이 없는 사람이 있어 1차 베팅을 건너뜁니다':'칩이 없는 사람이 있어 2차 베팅을 건너뜁니다');return endBet()}
+  if(s.cap===0){log(`칩이 없는 사람이 있어 ${ph==='bet1'?'1':'2'}차 베팅을 건너뜁니다`);return endBet()}
   setActor(s.starter);
 }
 function pay(p,x){s.chips[p]-=x;s.pot+=x;s.bet[p]+=x}
@@ -170,7 +190,7 @@ function finish(){
     else if(t[0]!==t[1]){win=t[0]>t[1]?0:1;why=`${t[win]}이(가) ${s.limit}에 더 가깝습니다`}
     else{
       const c=[s.hands[0].length,s.hands[1].length];
-      if(c[0]!==c[1]){win=c[0]>c[1]?0:1;why=`합이 같아 카드가 더 많은 쪽이 이깁니다`}
+      if(c[0]!==c[1]){win=c[0]>c[1]?0:1;why='합이 같아 카드가 더 많은 쪽이 이깁니다'}
       else why='합도 카드 수도 같아 판돈을 나눕니다';
     }
   }
@@ -181,15 +201,28 @@ function finish(){
 }
 function afterShow(){
   const out=[0,1].filter(p=>s.chips[p]<=0);
-  if(out.length){s.phase='over';s.result.loser=out[0];log(`${N(out[0])} 탈락`);}
+  if(out.length){s.phase='over';s.result.loser=out[0];log(`${N(out[0])} 탈락`)}
   else newRound();
 }
 
-/* ---------- view ---------- */
+/* ---------- view helpers ---------- */
 const fmt=v=>v<0?'−1':String(v);
-const el=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
+const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const privatePhases=['reveal','bet1','hit','bet2'];
+const phaseName=()=>({reveal:'카드 1장 공개',bet1:'1차 베팅',hit:'HIT / STAY',bet2:'2차 베팅'}[s.phase]||'');
+
+// whose hidden cards this screen may show
+function seesHidden(p){
+  if((s.phase==='show'||s.phase==='over')&&s.folded===null) return true;
+  if(mode==='online') return p===mySeat();
+  return privatePhases.includes(s.phase)&&s.viewer===p&&s.actor===p;
+}
+// may this screen press the buttons for the current actor
+function canAct(){
+  if(mode==='online') return mySeat()===s.actor&&canWrite!==false&&!writing;
+  return true;
+}
 
 function cardHTML(c,mine,idx,pickable){
   const neg=c.v<0?' neg':'';
@@ -201,11 +234,11 @@ function cardHTML(c,mine,idx,pickable){
   return `<div class="card down" aria-label="뒤집힌 카드">?</div>`;
 }
 function seatHTML(p){
-  const showAll=s.phase==='show'&&s.folded===null || s.phase==='over'&&s.folded===null;
-  const mine=showAll || (privatePhases.includes(s.phase)&&s.viewer===p&&s.actor===p);
-  const pickable=s.phase==='reveal'&&mine&&!s.picked[p];
+  const mine=seesHidden(p);
+  const pickable=s.phase==='reveal'&&mine&&s.actor===p&&!s.picked[p]&&canAct();
   const h=s.hands[p];
   const tags=[];
+  if(mode==='online'&&p===mySeat()) tags.push('<span class="tag hot">나</span>');
   if(s.round>0&&s.starter===p) tags.push('<span class="tag">선</span>');
   if(s.phase==='hit'&&s.stayed[p]) tags.push('<span class="tag">STAY</span>');
   if((s.phase==='bet1'||s.phase==='bet2')&&s.bet[p]>0) tags.push(`<span class="tag hot">이번 베팅 ${s.bet[p]}</span>`);
@@ -213,7 +246,7 @@ function seatHTML(p){
   let sumLine='';
   if(h.length){
     const up=h.filter(c=>c.up).reduce((a,c)=>a+c.v,0);
-    if(mine){const t=sum(h);sumLine=`<div class="sum">내 합 <b class="${s.limit&&t>s.limit?'over':''}">${t}</b>${s.limit?` / 한계 ${s.limit}`:''}</div>`}
+    if(mine){const t=sum(h);sumLine=`<div class="sum">합 <b class="${s.limit&&t>s.limit?'over':''}">${t}</b>${s.limit?` / 한계 ${s.limit}`:''}</div>`}
     else sumLine=`<div class="sum">보이는 카드 합 <b>${up}</b> + 숨긴 카드 ${h.filter(c=>!c.up).length}장</div>`;
   }
   return `<div class="seat${s.actor===p&&privatePhases.includes(s.phase)?' active':''}">
@@ -230,40 +263,54 @@ function stripHTML(){
   </div></div>`;
 }
 
+/* ---------- render ---------- */
 function render(){
-  save();
-  const app=document.getElementById('app');app.innerHTML='';
+  const app=document.getElementById('app');
+  const focusId=document.activeElement&&document.activeElement.id;
+  const typed={};app.querySelectorAll('input').forEach(i=>typed[i.id]=i.value);
+  app.innerHTML='';
   app.append(el(`<header><h1>오버<span>라인</span></h1><p class="sub">주사위가 정한 한계 숫자를 넘지 말고, 가장 가깝게.</p></header>`));
-  if(s.phase==='setup') return renderSetup(app);
+  if(writeError) app.append(el(`<div class="panel notice" role="alert">${esc(writeError)}</div>`));
+  if(mode==='loading'){app.append(el(`<div class="panel wait">${slow?'게임을 아직 불러오지 못했어요. 인터넷 연결을 확인해 주세요.':'게임을 불러오는 중…'}</div>`));return}
+  if(mode==='online'&&(!s||s.phase==='lobby')) renderLobby(app);
+  else if(mode==='local'&&s.phase==='setup') renderSetup(app);
+  else renderGame(app);
+  app.querySelectorAll('input').forEach(i=>{if(typed[i.id]!==undefined)i.value=typed[i.id]});
+  if(focusId){const f=document.getElementById(focusId);if(f&&f.tagName==='INPUT')f.focus()}
+}
 
-  // handoff screen: nobody sees hidden cards until the right person taps
-  if(privatePhases.includes(s.phase)&&s.viewer!==s.actor){
+function renderGame(app){
+  const online=mode==='online', me=mySeat();
+  // one phone: nobody sees hidden cards until the right person taps
+  if(!online&&privatePhases.includes(s.phase)&&s.viewer!==s.actor){
     app.append(el(stripHTML()));
     const box=el(`<div class="panel handoff">
       <p class="hint">${phaseName()}</p>
       <div class="who">${esc(N(s.actor))} 차례</div>
       <p class="hint">휴대폰을 ${esc(N(s.actor))}에게 넘겨 주세요.<br>${esc(N(O(s.actor)))}은(는) 화면을 보지 마세요.</p>
       <button class="primary" id="go">내가 ${esc(N(s.actor))}입니다 · 카드 보기</button></div>`);
-    box.querySelector('#go').onclick=()=>{s.viewer=s.actor;render()};
+    box.querySelector('#go').onclick=()=>{s.viewer=s.actor;commit()};
     app.append(box);
     app.append(el(`<div class="panel">${seatHTML(0)}${seatHTML(1)}</div>`));
     return tail(app);
   }
-
   app.append(el(stripHTML()));
-  const me=s.actor;
-  const seats=privatePhases.includes(s.phase)?[O(me),me]:[0,1];
-  const table=el(`<div class="panel">${seatHTML(seats[0])}${seatHTML(seats[1])}</div>`);
-  table.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{pickReveal(+b.dataset.pick);render()});
+  if(online&&me<0) app.append(el(`<div class="panel notice">이 게임의 두 자리가 모두 찼어요. 지금은 구경만 할 수 있어요.</div>`));
+  const bottom=online?(me>=0?me:1):(privatePhases.includes(s.phase)?s.actor:1);
+  const table=el(`<div class="panel">${seatHTML(O(bottom))}${seatHTML(bottom)}</div>`);
+  table.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{pickReveal(+b.dataset.pick);commit()});
   app.append(table);
   app.append(actionPanel());
   tail(app);
 }
-function phaseName(){return {reveal:'카드 1장 공개',bet1:'1차 베팅',hit:'HIT / STAY',bet2:'2차 베팅'}[s.phase]||''}
+
+function waitPanel(text){return el(`<div class="panel wait">${text}</div>`)}
 
 function actionPanel(){
-  const p=s.actor,o=O(p);
+  const p=s.actor,o=O(p),online=mode==='online';
+  const mineTurn=canAct();
   if(s.phase==='roll'){
+    if(!mineTurn) return waitPanel(`${s.round}라운드 · ${esc(N(s.starter))}이(가) 주사위를 굴리길 기다리는 중…`);
     const box=el(`<div class="panel" style="text-align:center">
       <p class="prompt">${s.round}라운드 · 선: ${esc(N(s.starter))}</p>
       <div class="die big" id="d">?</div>
@@ -273,9 +320,12 @@ function actionPanel(){
       e.target.disabled=true;const d=box.querySelector('#d');d.classList.add('rolling');
       const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
       const iv=setInterval(()=>d.textContent=5+Math.floor(Math.random()*8),70);
-      setTimeout(()=>{clearInterval(iv);rollDie();render()},reduce?50:900);
+      setTimeout(()=>{clearInterval(iv);rollDie();commit()},reduce?50:900);
     };
     return box;
+  }
+  if(privatePhases.includes(s.phase)&&!mineTurn){
+    return waitPanel(`${phaseName()} · <b>${esc(N(p))}</b> 차례를 기다리는 중…<br><span class="hint">상대가 고르면 바로 화면이 바뀝니다.</span>`);
   }
   if(s.phase==='reveal'){
     return el(`<div class="panel"><p class="prompt">${esc(N(p))}, 상대에게 보여줄 카드 1장을 누르세요.</p>
@@ -294,18 +344,18 @@ function actionPanel(){
       </div>
       ${canRaise?`<div class="raise"><span class="hint" style="flex:1 1 100%">레이즈: 이번 베팅을 몇 개로 올릴까요?</span>
         <button class="small ghost" id="m">−</button><output id="rv">${r}</output><button class="small ghost" id="pl">+</button>
-        <button class="small ghost" id="all">최대</button><button id="raise">레이즈 (${r - s.bet[p]}개 내기)</button></div>`:''}
+        <button class="small ghost" id="all">최대</button><button id="raise">레이즈</button></div>`:''}
     </div>`);
     const q=id=>box.querySelector('#'+id);
-    q('fold').onclick=()=>{act('fold');render()};
-    if(q('call'))q('call').onclick=()=>{act('call');render()};
-    if(q('check'))q('check').onclick=()=>{act('check');render()};
+    q('fold').onclick=()=>{act('fold');commit()};
+    if(q('call'))q('call').onclick=()=>{act('call');commit()};
+    if(q('check'))q('check').onclick=()=>{act('check');commit()};
     if(canRaise){
       const upd=()=>{q('rv').textContent=r;q('raise').textContent=`레이즈 (${r-s.bet[p]}개 내기)`;q('m').disabled=r<=s.bet[o]+1;q('pl').disabled=r>=s.cap};
       q('m').onclick=()=>{r=Math.max(s.bet[o]+1,r-1);upd()};
       q('pl').onclick=()=>{r=Math.min(s.cap,r+1);upd()};
       q('all').onclick=()=>{r=s.cap;upd()};
-      q('raise').onclick=()=>{act('raise',r);render()};
+      q('raise').onclick=()=>{act('raise',r);commit()};
       upd();
     }
     return box;
@@ -315,20 +365,21 @@ function actionPanel(){
     const box=el(`<div class="panel"><p class="prompt">${esc(N(p))}, HIT? STAY?</p>
       <p class="hint">내 합 ${t} / 한계 ${s.limit}. HIT로 받은 카드는 모두에게 공개됩니다. STAY하면 이번 판은 더 받지 않습니다.${s.stayed[o]?` ${esc(N(o))}은(는) 이미 STAY.`:''}</p>
       <div class="btns"><button class="primary" id="hit">HIT · 1장 더</button><button id="stay">STAY · 그만</button></div></div>`);
-    box.querySelector('#hit').onclick=()=>{hitStay('hit');render()};
-    box.querySelector('#stay').onclick=()=>{hitStay('stay');render()};
+    box.querySelector('#hit').onclick=()=>{hitStay('hit');commit()};
+    box.querySelector('#stay').onclick=()=>{hitStay('stay');commit()};
     return box;
   }
   if(s.phase==='show'||s.phase==='over'){
-    const r=s.result;
+    const r=s.result, over=s.phase==='over';
+    const seated=!online||mySeat()>=0;
     const head=r.win===null?'무승부':`${esc(N(r.win))} 승리`;
-    const over=s.phase==='over';
     const box=el(`<div class="panel" style="text-align:center">
       <div class="result">${over?`${esc(N(O(r.loser)))} 최종 우승`:head}</div>
       <p class="hint">${esc(r.why)}${r.win!==null?` · 판돈 ${r.pot}개`:''}${over?`<br>${esc(N(r.loser))}의 칩이 0개가 되어 탈락했습니다.`:''}</p>
-      ${over?`<button class="primary" id="again">같은 이름으로 다시 하기</button>`:`<button class="primary" id="next">다음 라운드</button>`}</div>`);
-    if(over)box.querySelector('#again').onclick=()=>{const n=s.names,st=s.start;s=freshGame(n,st);newRound();render()};
-    else box.querySelector('#next').onclick=()=>{afterShow();render()};
+      ${!seated||writing?'':over?`<button class="primary" id="again">같은 사람끼리 다시 하기</button>`:`<button class="primary" id="next">다음 라운드</button>`}</div>`);
+    const again=box.querySelector('#again'),next=box.querySelector('#next');
+    if(again)again.onclick=()=>{const n=s.names,st=s.start,seats=s.seats,rev=s.rev;s=freshGame(n,st);s.seats=seats;s.rev=rev;newRound();commit()};
+    if(next)next.onclick=()=>{afterShow();commit()};
     return box;
   }
   return el('<div></div>');
@@ -336,13 +387,16 @@ function actionPanel(){
 
 function tail(app){
   app.append(el(`<div class="panel"><ol class="log">${s.log.map(t=>`<li>${esc(t)}</li>`).join('')||'<li>아직 기록이 없습니다</li>'}</ol></div>`));
-  const f=el(`<div class="btns"><button class="small ghost" id="reset" style="flex:0 0 auto">처음 화면으로</button></div>`);
-  let armed=false;
-  f.querySelector('#reset').onclick=e=>{
-    if(!armed){armed=true;e.target.textContent='정말 그만할까요? 한 번 더 누르세요';return}
-    const n=s.names;s=freshGame(n,30);render();
-  };
-  app.append(f);
+  if(mode==='local'||mySeat()>=0){
+    const f=el(`<div class="btns"><button class="small ghost" id="reset" style="flex:0 0 auto">게임 끝내고 처음으로</button></div>`);
+    let armed=false;
+    f.querySelector('#reset').onclick=async e=>{
+      if(!armed){armed=true;e.target.textContent=mode==='online'?'두 사람 모두 게임이 끝나요. 한 번 더 누르세요':'정말 그만할까요? 한 번 더 누르세요';return}
+      if(mode==='online'){try{await ref.delete()}catch(err){writeError='지우지 못했어요. 다시 눌러 주세요.';render()}}
+      else{const n=s.names;s=freshGame(n,30);commit()}
+    };
+    app.append(f);
+  }
   app.append(rulesEl());
 }
 function rulesEl(){
@@ -358,23 +412,86 @@ function rulesEl(){
     <li>선은 라운드마다 바뀝니다. 칩이 0개가 되면 탈락, 남은 사람이 우승.</li>
   </ul></details>`);
 }
+
+/* online lobby: first person opens a table, second person joins it */
+function renderLobby(app){
+  const noWrite=canWrite===false;
+  if(!s){
+    const box=el(`<form class="panel" id="f">
+      <p class="prompt">각자 자기 휴대폰으로 하는 2인 게임이에요.</p>
+      <p class="hint">내가 먼저 게임을 만들면, 같은 링크를 연 상대가 참가할 수 있어요.</p>
+      <label for="myname">내 이름<input id="myname" maxlength="8" value="나" required></label>
+      <label for="st">시작 칩<input id="st" type="number" min="5" max="100" value="30"></label>
+      <button class="primary" type="submit" ${noWrite?'disabled':''}>게임 만들기</button></form>`);
+    box.onsubmit=e=>{e.preventDefault();
+      const n=box.querySelector('#myname').value.trim()||'나';
+      const st=Math.max(5,Math.min(100,parseInt(box.querySelector('#st').value)||30));
+      s=freshGame([n,''],st);s.seats=[uid,null];s.phase='lobby';commit()};
+    app.append(box);
+  }else if(s.seats.includes(uid)){
+    app.append(el(`<div class="panel handoff"><div class="who">상대를 기다리는 중</div>
+      <p class="hint">상대에게 이 게임 링크를 보내 주세요. 상대가 링크를 열고 이름을 넣으면 바로 시작해요.</p></div>`));
+  }else{
+    const box=el(`<form class="panel" id="f">
+      <p class="prompt">${esc(s.names[0])}이(가) 만든 게임에 참가해요.</p>
+      <label for="myname">내 이름<input id="myname" maxlength="8" value="준오" required></label>
+      <button class="primary" type="submit" ${noWrite?'disabled':''}>참가하고 시작하기</button></form>`);
+    box.onsubmit=e=>{e.preventDefault();
+      s.names[1]=box.querySelector('#myname').value.trim()||'준오';s.seats[1]=uid;
+      log(`${s.names[1]} 참가`);newRound();commit()};
+    app.append(box);
+  }
+  if(noWrite) app.append(el(`<div class="panel notice">이 계정은 게임에 참여할 권한이 없어요. 링크 주인이 공유 메뉴에서 이 사람을 편집할 수 있게(Editor) 초대해야 해요.</div>`));
+  const lb=el(`<div class="btns"><button class="small ghost" id="tolocal" style="flex:0 0 auto">대신 한 휴대폰으로 번갈아 하기</button></div>`);
+  lb.querySelector('#tolocal').onclick=()=>startLocal();
+  app.append(lb);
+  app.append(rulesEl());
+}
 function renderSetup(app){
   const box=el(`<form class="panel" id="f">
-    <p class="prompt">한 대의 휴대폰을 번갈아 넘기며 둘이 하는 게임입니다.</p>
-    <div class="row2"><label for="n0">플레이어 1<input id="n0" value="${esc(s.names[0])}" maxlength="8" required></label>
-    <label for="n1">플레이어 2<input id="n1" value="${esc(s.names[1])}" maxlength="8" required></label></div>
+    <p class="prompt">한 대의 휴대폰을 번갈아 넘기며 둘이 하는 방식이에요.</p>
+    <div class="row2"><label for="n0">플레이어 1<input id="n0" value="${esc(s.names[0]||'나')}" maxlength="8" required></label>
+    <label for="n1">플레이어 2<input id="n1" value="${esc(s.names[1]||'준오')}" maxlength="8" required></label></div>
     <label for="st">시작 칩<input id="st" type="number" min="5" max="100" value="${s.start||30}"></label>
     <button class="primary" type="submit">게임 시작</button></form>`);
   box.onsubmit=e=>{e.preventDefault();
     const n=[box.querySelector('#n0').value.trim()||'나',box.querySelector('#n1').value.trim()||'준오'];
     const st=Math.max(5,Math.min(100,parseInt(box.querySelector('#st').value)||30));
-    s=freshGame(n,st);newRound();render()};
-  app.append(box);app.append(rulesEl());
+    s=freshGame(n,st);newRound();commit()};
+  app.append(box);
+  if(db&&uid){const b=el(`<div class="btns"><button class="small ghost" id="toonline" style="flex:0 0 auto">각자 휴대폰으로 하기</button></div>`);b.querySelector('#toonline').onclick=()=>startOnline();app.append(b)}
+  else app.append(el(`<p class="hint">각자 휴대폰으로 하려면 claude.ai에 로그인한 상태로 이 링크를 열어야 해요.</p>`));
+  app.append(rulesEl());
 }
 
-s=load()||freshGame(['나','준오'],30);
-if(!s||!s.phase||!s.names)s=freshGame(['나','준오'],30);
-// never resume straight into someone's hidden cards
-if(s.viewer!=='all')s.viewer=null;
-render();
+/* ---------- boot ---------- */
+let unsub=null;
+function startLocal(){
+  if(unsub){unsub();unsub=null}
+  mode='local';writeError='';
+  let saved=null;try{const t=localStorage.getItem(KEY);saved=t?JSON.parse(t):null}catch(e){}
+  s=saved&&saved.phase&&saved.names?saved:freshGame(['나','준오'],30);
+  if(s.viewer!=='all')s.viewer=null;   // never resume straight into someone's hidden cards
+  render();
+}
+function startOnline(){
+  mode='loading';slow=false;render();
+  ref=db.doc(DOC);
+  const t=setTimeout(()=>{slow=true;if(mode==='loading')render()},10000);
+  unsub=ref.onSnapshot(snap=>{
+    if(!snap.metadata.fromCache)clearTimeout(t);
+    if(snap.metadata.hasPendingWrites)return;   // our own write, already on screen
+    mode='online';
+    s=snap.exists?JSON.parse(JSON.stringify(snap.data())):null;
+    render();
+  },err=>{clearTimeout(t);writeError='게임에 연결하지 못했어요. 한 휴대폰으로 번갈아 하기로 바꿉니다.';startLocal()});
+}
+async function boot(){
+  render();
+  const [d,u]=await Promise.all([window.claude?.use?.('db')??null,window.claude?.use?.('user')??null].map(p=>Promise.resolve(p).catch(()=>null)));
+  db=d;
+  if(u){try{uid=await u.id()}catch(e){uid=null}try{canWrite=await u.can('data.write')}catch(e){canWrite=null}}
+  if(db&&uid) startOnline(); else startLocal();
+}
+boot();
 </script>
