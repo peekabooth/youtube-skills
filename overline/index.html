@@ -271,6 +271,12 @@ function render(){
   app.innerHTML='';
   app.append(el(`<header><h1>오버<span>라인</span></h1><p class="sub">주사위가 정한 한계 숫자를 넘지 말고, 가장 가깝게.</p></header>`));
   if(writeError) app.append(el(`<div class="panel notice" role="alert">${esc(writeError)}</div>`));
+  if(mode==='blocked'){
+    const box=el(`<div class="panel handoff"><div class="who" style="font-size:26px">각자 휴대폰으로 할 수 없어요</div>
+      <p class="hint">지금 이 링크를 '보기' 권한으로 열었어요. 보기 권한으로는 게임에 참가할 수 없어요.<br>링크를 보낸 사람이 공유 메뉴에서 내 이메일을 <b>편집</b> 권한으로 초대해야 해요.<br>초대받은 뒤 claude.ai에 로그인한 상태로 이 링크를 다시 열어 주세요.</p>
+      <button id="tolocal2">대신 이 휴대폰 하나로 번갈아 하기</button></div>`);
+    box.querySelector('#tolocal2').onclick=()=>startLocal();
+    app.append(box);app.append(rulesEl());return}
   if(mode==='loading'){app.append(el(`<div class="panel wait">${slow?'게임을 아직 불러오지 못했어요. 인터넷 연결을 확인해 주세요.':'게임을 불러오는 중…'}</div>`));return}
   if(mode==='online'&&(!s||s.phase==='lobby')) renderLobby(app);
   else if(mode==='local'&&s.phase==='setup') renderSetup(app);
@@ -491,7 +497,7 @@ async function boot(){
   const [d,u]=await Promise.all([window.claude?.use?.('db')??null,window.claude?.use?.('user')??null].map(p=>Promise.resolve(p).catch(()=>null)));
   db=d;
   if(u){try{uid=await u.id()}catch(e){uid=null}try{canWrite=await u.can('data.write')}catch(e){canWrite=null}}
-  if(db&&uid) startOnline(); else startLocal();
+  if(db&&uid) startOnline(); else {mode='blocked';render()}
 }
 boot();
 </script>
