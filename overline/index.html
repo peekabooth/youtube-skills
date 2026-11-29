@@ -71,7 +71,11 @@ button:disabled{opacity:.35;cursor:not-allowed}
 .handoff .who{font-family:var(--display);font-size:34px;color:var(--brass);line-height:1.1}
 label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{min-width:0}
+input{width:100%;min-width:0}
+.wrap,.panel{min-width:0;max-width:100%}
+html,body{overflow-x:hidden}
 .log{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px;max-height:170px;overflow:auto;margin:0;padding-left:18px}
 .log li:first-child{color:var(--fg)}
 details{color:var(--muted);font-size:14px}
