@@ -1,0 +1,376 @@
+<title>오버라인</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&family=IBM+Plex+Mono:wght@600;700&display=swap">
+<style>
+/* Layout: one narrow column like a card table seen from above — status strip, two seats, action tray, log. */
+:root{
+  --bg:#161925; --panel:#20253a; --line:#343b58; --fg:#ece7da; --muted:#9aa0b8;
+  --paper:#f1ead9; --ink:#1c1f2b; --brass:#e6ad48; --red:#e5624f; --green:#74c48f; --back:#2d3a6b;
+  --display:"Black Han Sans","IBM Plex Sans KR",system-ui,sans-serif;
+  --body:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;
+  --num:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--body);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-family:var(--display);font-weight:400;font-size:44px;letter-spacing:.02em;margin:0;line-height:1;text-align:center}
+h1 span{color:var(--brass)}
+.sub{color:var(--muted);text-align:center;margin:6px 0 0;font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.strip{display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:10px;align-items:center}
+.stat{display:flex;flex-direction:column;align-items:center;gap:2px}
+.stat b{font-family:var(--num);font-size:22px;font-variant-numeric:tabular-nums}
+.stat small{color:var(--muted);font-size:11px;letter-spacing:.08em}
+.die{width:62px;height:62px;display:grid;place-items:center;background:var(--brass);color:var(--ink);
+  clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%);
+  font-family:var(--num);font-size:28px;font-weight:700}
+.die.big{width:110px;height:110px;font-size:52px;margin:0 auto}
+.die.rolling{animation:spin .12s linear infinite}
+@keyframes spin{50%{transform:rotate(22deg) scale(.94)}}
+.seat{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.14)}
+.seat.active{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass) inset}
+.seat-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.seat-name{font-weight:700;font-size:17px}
+.chips{font-family:var(--num);color:var(--brass);font-variant-numeric:tabular-nums}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.tag.hot{border-color:var(--brass);color:var(--brass)}
+.tag.bad{border-color:var(--red);color:var(--red)}
+.tag.good{border-color:var(--green);color:var(--green)}
+.cards{display:flex;gap:6px;flex-wrap:wrap;min-height:58px}
+.card{width:42px;height:58px;border-radius:7px;background:var(--paper);color:var(--ink);display:grid;place-items:center;
+  font-family:var(--num);font-weight:700;font-size:20px;border:2px solid #fff3;position:relative}
+.card.neg{color:var(--red)}
+.card.down{background:var(--back);color:#fff9;border-color:#ffffff22;
+  background-image:repeating-linear-gradient(45deg,#ffffff10 0 4px,transparent 4px 9px)}
+.card.secret{outline:2px dashed var(--brass);outline-offset:2px}
+.card.pick{cursor:pointer}
+.card.pick:hover,.card.pick:focus-visible{transform:translateY(-4px)}
+.card .eye{position:absolute;bottom:-18px;font-size:10px;font-family:var(--body);color:var(--brass);white-space:nowrap}
+.sum{font-family:var(--num);font-size:14px;color:var(--muted)}
+.sum b{color:var(--fg)}
+.sum b.over{color:var(--red)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-weight:700;border-radius:10px;border:1px solid var(--line);background:#2b3150;color:var(--fg);
+  padding:12px 16px;cursor:pointer;flex:1 1 auto;min-width:0}
+button:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+button.primary{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+button.danger{background:transparent;color:var(--red);border-color:var(--red)}
+button.ghost{background:transparent}
+button:disabled{opacity:.35;cursor:not-allowed}
+.small{padding:8px 10px;font-size:13px;flex:0 0 auto}
+.prompt{font-size:16px;font-weight:600}
+.hint{color:var(--muted);font-size:13px;margin:0}
+.raise{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.raise output{font-family:var(--num);font-size:22px;min-width:3ch;text-align:center}
+.handoff{text-align:center;padding:28px 16px;gap:16px}
+.handoff .who{font-family:var(--display);font-size:34px;color:var(--brass);line-height:1.1}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.log{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px;max-height:170px;overflow:auto;margin:0;padding-left:18px}
+.log li:first-child{color:var(--fg)}
+details{color:var(--muted);font-size:14px}
+details summary{cursor:pointer;color:var(--fg);font-weight:600}
+details ul{padding-left:18px;margin:8px 0 0;display:flex;flex-direction:column;gap:4px}
+.result{font-family:var(--display);font-size:28px;text-align:center;line-height:1.2}
+.deckinfo{font-size:12px;color:var(--muted);text-align:right}
+@media (prefers-reduced-motion:reduce){.die.rolling{animation:none}.card.pick:hover{transform:none}}
+@media (max-width:380px){.strip{grid-template-columns:auto 1fr 1fr}.strip .stat:last-child{display:none}}
+</style>
+
+<div class="wrap" id="app"></div>
+
+<script>
+const DECK_SPEC=[[7,1],[6,2],[5,3],[4,4],[3,5],[2,6],[1,7],[-1,7]];
+const KEY='overline-save-v1';
+let s=null;
+
+function freshGame(names,start){
+  return {phase:'setup',names,chips:[start,start],start,pot:0,round:0,starter:0,limit:null,
+    deck:[],hands:[[],[]],bet:[0,0],acted:[false,false],cap:0,stayed:[false,false],
+    actor:0,viewer:null,picked:[false,false],folded:null,result:null,log:[]};
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
+function load(){try{const t=localStorage.getItem(KEY);return t?JSON.parse(t):null}catch(e){return null}}
+function log(t){s.log.unshift(t);s.log=s.log.slice(0,40)}
+const N=p=>s.names[p], O=p=>1-p;
+const sum=h=>h.reduce((a,c)=>a+c.v,0);
+const ante=()=>1+Math.floor((s.round-1)/3);
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function buildDeck(){const d=[];DECK_SPEC.forEach(([v,n])=>{for(let i=0;i<n;i++)d.push(v)});return shuffle(d)}
+
+/* ---------- flow ---------- */
+function newRound(){
+  s.round++; s.phase='roll'; s.limit=null; s.hands=[[],[]]; s.folded=null; s.result=null;
+  s.stayed=[false,false]; s.picked=[false,false]; s.viewer=null;
+  if(s.round>1) s.starter=O(s.starter);
+}
+function rollDie(){
+  s.limit=5+Math.floor(Math.random()*8);
+  const a=ante();
+  log(`${s.round}라운드 · 한계 숫자 ${s.limit} · 기본 베팅 ${a}`);
+  [0,1].forEach(p=>{const x=Math.min(a,s.chips[p]);s.chips[p]-=x;s.pot+=x});
+  s.deck=buildDeck();
+  [0,1].forEach(p=>{for(let i=0;i<3;i++)s.hands[p].push({v:s.deck.pop(),up:false})});
+  s.phase='reveal'; setActor(s.starter);
+}
+function setActor(p){s.actor=p;if(s.viewer!==p)s.viewer=null}
+function pickReveal(i){
+  const p=s.actor; s.hands[p][i].up=true; s.picked[p]=true;
+  log(`${N(p)}: ${fmt(s.hands[p][i].v)} 공개`);
+  if(!s.picked[O(p)]) setActor(O(p)); else startBet('bet1');
+}
+function startBet(ph){
+  s.phase=ph; s.bet=[0,0]; s.acted=[false,false];
+  s.cap=Math.min(s.chips[0],s.chips[1]);
+  if(s.cap===0){log(ph==='bet1'?'칩이 없는 사람이 있어 1차 베팅을 건너뜁니다':'칩이 없는 사람이 있어 2차 베팅을 건너뜁니다');return endBet()}
+  setActor(s.starter);
+}
+function pay(p,x){s.chips[p]-=x;s.pot+=x;s.bet[p]+=x}
+function act(kind,amount){
+  const p=s.actor,o=O(p),diff=s.bet[o]-s.bet[p];
+  if(kind==='fold'){s.folded=p;log(`${N(p)} 포기`);return finish()}
+  if(kind==='check'){s.acted[p]=true;log(`${N(p)} 체크`)}
+  if(kind==='call'){pay(p,diff);s.acted[p]=true;log(`${N(p)} 콜 (${diff})`)}
+  if(kind==='raise'){const x=amount-s.bet[p];pay(p,x);s.acted[p]=true;s.acted[o]=false;log(`${N(p)} 레이즈 → 이번 베팅 ${amount}`)}
+  if(s.acted[0]&&s.acted[1]&&s.bet[0]===s.bet[1]) return endBet();
+  setActor(o);
+}
+function endBet(){
+  if(s.phase==='bet1'){s.phase='hit';s.stayed=[false,false];setActor(s.starter)}
+  else finish();
+}
+function hitStay(kind){
+  const p=s.actor,o=O(p);
+  if(kind==='hit'){const v=s.deck.pop();s.hands[p].push({v,up:true});log(`${N(p)} HIT → ${fmt(v)}`)}
+  else{s.stayed[p]=true;log(`${N(p)} STAY`)}
+  if(s.deck.length===0){log('덱이 다 떨어졌습니다');return startBet('bet2')}
+  if(!s.stayed[o]) setActor(o);
+  else if(!s.stayed[p]) setActor(p);
+  else startBet('bet2');
+}
+function finish(){
+  s.phase='show'; s.viewer='all';
+  let win=null,why='';
+  if(s.folded!==null){win=O(s.folded);why=`${N(s.folded)}이(가) 포기했습니다`}
+  else{
+    const t=[sum(s.hands[0]),sum(s.hands[1])],ok=t.map(x=>x<=s.limit);
+    if(ok[0]&&!ok[1]){win=0;why=`${N(1)}이(가) ${s.limit}을(를) 넘었습니다`}
+    else if(ok[1]&&!ok[0]){win=1;why=`${N(0)}이(가) ${s.limit}을(를) 넘었습니다`}
+    else if(!ok[0]&&!ok[1]){why='둘 다 넘어서 판돈을 나눕니다'}
+    else if(t[0]!==t[1]){win=t[0]>t[1]?0:1;why=`${t[win]}이(가) ${s.limit}에 더 가깝습니다`}
+    else{
+      const c=[s.hands[0].length,s.hands[1].length];
+      if(c[0]!==c[1]){win=c[0]>c[1]?0:1;why=`합이 같아 카드가 더 많은 쪽이 이깁니다`}
+      else why='합도 카드 수도 같아 판돈을 나눕니다';
+    }
+  }
+  const pot=s.pot;
+  if(win!==null){s.chips[win]+=pot;s.pot=0;log(`${N(win)} 승리 · 판돈 ${pot} 획득`)}
+  else{const h=Math.floor(pot/2);s.chips[0]+=h;s.chips[1]+=h;s.pot=pot-2*h;log(`판돈 나눔 (${h}씩${s.pot?', 남은 1개는 다음 판으로':''})`)}
+  s.result={win,why,pot};
+}
+function afterShow(){
+  const out=[0,1].filter(p=>s.chips[p]<=0);
+  if(out.length){s.phase='over';s.result.loser=out[0];log(`${N(out[0])} 탈락`);}
+  else newRound();
+}
+
+/* ---------- view ---------- */
+const fmt=v=>v<0?'−1':String(v);
+const el=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const privatePhases=['reveal','bet1','hit','bet2'];
+
+function cardHTML(c,mine,idx,pickable){
+  const neg=c.v<0?' neg':'';
+  if(c.up) return `<div class="card${neg}">${fmt(c.v)}</div>`;
+  if(mine){
+    if(pickable) return `<button class="card pick${neg}" data-pick="${idx}" aria-label="${fmt(c.v)} 공개하기" style="padding:0;flex:0 0 auto">${fmt(c.v)}</button>`;
+    return `<div class="card secret${neg}" title="나만 보는 카드">${fmt(c.v)}</div>`;
+  }
+  return `<div class="card down" aria-label="뒤집힌 카드">?</div>`;
+}
+function seatHTML(p){
+  const showAll=s.phase==='show'&&s.folded===null || s.phase==='over'&&s.folded===null;
+  const mine=showAll || (privatePhases.includes(s.phase)&&s.viewer===p&&s.actor===p);
+  const pickable=s.phase==='reveal'&&mine&&!s.picked[p];
+  const h=s.hands[p];
+  const tags=[];
+  if(s.round>0&&s.starter===p) tags.push('<span class="tag">선</span>');
+  if(s.phase==='hit'&&s.stayed[p]) tags.push('<span class="tag">STAY</span>');
+  if((s.phase==='bet1'||s.phase==='bet2')&&s.bet[p]>0) tags.push(`<span class="tag hot">이번 베팅 ${s.bet[p]}</span>`);
+  if(s.result){if(s.result.win===p)tags.push('<span class="tag good">승</span>');if(s.folded===p)tags.push('<span class="tag bad">포기</span>')}
+  let sumLine='';
+  if(h.length){
+    const up=h.filter(c=>c.up).reduce((a,c)=>a+c.v,0);
+    if(mine){const t=sum(h);sumLine=`<div class="sum">내 합 <b class="${s.limit&&t>s.limit?'over':''}">${t}</b>${s.limit?` / 한계 ${s.limit}`:''}</div>`}
+    else sumLine=`<div class="sum">보이는 카드 합 <b>${up}</b> + 숨긴 카드 ${h.filter(c=>!c.up).length}장</div>`;
+  }
+  return `<div class="seat${s.actor===p&&privatePhases.includes(s.phase)?' active':''}">
+    <div class="seat-head"><span class="seat-name">${esc(N(p))}</span><div class="tags">${tags.join('')}<span class="chips">● ${s.chips[p]}</span></div></div>
+    <div class="cards" ${pickable?'style="padding-bottom:16px"':''}>${h.map((c,i)=>cardHTML(c,mine,i,pickable)).join('')}</div>
+    ${sumLine}</div>`;
+}
+function stripHTML(){
+  return `<div class="panel"><div class="strip">
+    <div class="die" aria-label="한계 숫자">${s.limit??'?'}</div>
+    <div class="stat"><b>${s.round}</b><small>라운드</small></div>
+    <div class="stat"><b>${s.pot}</b><small>판돈</small></div>
+    <div class="stat"><b>${s.deck.length}</b><small>남은 덱</small></div>
+  </div></div>`;
+}
+
+function render(){
+  save();
+  const app=document.getElementById('app');app.innerHTML='';
+  app.append(el(`<header><h1>오버<span>라인</span></h1><p class="sub">주사위가 정한 한계 숫자를 넘지 말고, 가장 가깝게.</p></header>`));
+  if(s.phase==='setup') return renderSetup(app);
+
+  // handoff screen: nobody sees hidden cards until the right person taps
+  if(privatePhases.includes(s.phase)&&s.viewer!==s.actor){
+    app.append(el(stripHTML()));
+    const box=el(`<div class="panel handoff">
+      <p class="hint">${phaseName()}</p>
+      <div class="who">${esc(N(s.actor))} 차례</div>
+      <p class="hint">휴대폰을 ${esc(N(s.actor))}에게 넘겨 주세요.<br>${esc(N(O(s.actor)))}은(는) 화면을 보지 마세요.</p>
+      <button class="primary" id="go">내가 ${esc(N(s.actor))}입니다 · 카드 보기</button></div>`);
+    box.querySelector('#go').onclick=()=>{s.viewer=s.actor;render()};
+    app.append(box);
+    app.append(el(`<div class="panel">${seatHTML(0)}${seatHTML(1)}</div>`));
+    return tail(app);
+  }
+
+  app.append(el(stripHTML()));
+  const me=s.actor;
+  const seats=privatePhases.includes(s.phase)?[O(me),me]:[0,1];
+  const table=el(`<div class="panel">${seatHTML(seats[0])}${seatHTML(seats[1])}</div>`);
+  table.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{pickReveal(+b.dataset.pick);render()});
+  app.append(table);
+  app.append(actionPanel());
+  tail(app);
+}
+function phaseName(){return {reveal:'카드 1장 공개',bet1:'1차 베팅',hit:'HIT / STAY',bet2:'2차 베팅'}[s.phase]||''}
+
+function actionPanel(){
+  const p=s.actor,o=O(p);
+  if(s.phase==='roll'){
+    const box=el(`<div class="panel" style="text-align:center">
+      <p class="prompt">${s.round}라운드 · 선: ${esc(N(s.starter))}</p>
+      <div class="die big" id="d">?</div>
+      <p class="hint">기본 베팅 ${ante()}개씩 판돈에 들어갑니다${s.pot?` (지난 판 남은 ${s.pot}개 포함)`:''}.</p>
+      <button class="primary" id="roll">8면체 주사위 굴리기</button></div>`);
+    box.querySelector('#roll').onclick=e=>{
+      e.target.disabled=true;const d=box.querySelector('#d');d.classList.add('rolling');
+      const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const iv=setInterval(()=>d.textContent=5+Math.floor(Math.random()*8),70);
+      setTimeout(()=>{clearInterval(iv);rollDie();render()},reduce?50:900);
+    };
+    return box;
+  }
+  if(s.phase==='reveal'){
+    return el(`<div class="panel"><p class="prompt">${esc(N(p))}, 상대에게 보여줄 카드 1장을 누르세요.</p>
+      <p class="hint">나머지 2장은 끝까지 비밀입니다. 한계 숫자는 ${s.limit}.</p></div>`);
+  }
+  if(s.phase==='bet1'||s.phase==='bet2'){
+    const diff=s.bet[o]-s.bet[p];
+    const canRaise=s.bet[o]<s.cap&&s.chips[p]>diff;
+    let r=Math.min(s.cap,s.bet[o]+1);
+    const box=el(`<div class="panel">
+      <p class="prompt">${phaseName()} · ${esc(N(p))}</p>
+      <p class="hint">${diff>0?`${esc(N(o))}이(가) ${diff}개 더 걸었습니다.`:'아직 더 건 사람이 없습니다.'} 이번 베팅 최대 ${s.cap}개 (칩이 적은 사람 기준).</p>
+      <div class="btns">
+        ${diff>0?`<button class="primary" id="call">콜 (${diff}개)</button>`:`<button class="primary" id="check">체크</button>`}
+        <button class="danger" id="fold">포기</button>
+      </div>
+      ${canRaise?`<div class="raise"><span class="hint" style="flex:1 1 100%">레이즈: 이번 베팅을 몇 개로 올릴까요?</span>
+        <button class="small ghost" id="m">−</button><output id="rv">${r}</output><button class="small ghost" id="pl">+</button>
+        <button class="small ghost" id="all">최대</button><button id="raise">레이즈 (${r - s.bet[p]}개 내기)</button></div>`:''}
+    </div>`);
+    const q=id=>box.querySelector('#'+id);
+    q('fold').onclick=()=>{act('fold');render()};
+    if(q('call'))q('call').onclick=()=>{act('call');render()};
+    if(q('check'))q('check').onclick=()=>{act('check');render()};
+    if(canRaise){
+      const upd=()=>{q('rv').textContent=r;q('raise').textContent=`레이즈 (${r-s.bet[p]}개 내기)`;q('m').disabled=r<=s.bet[o]+1;q('pl').disabled=r>=s.cap};
+      q('m').onclick=()=>{r=Math.max(s.bet[o]+1,r-1);upd()};
+      q('pl').onclick=()=>{r=Math.min(s.cap,r+1);upd()};
+      q('all').onclick=()=>{r=s.cap;upd()};
+      q('raise').onclick=()=>{act('raise',r);render()};
+      upd();
+    }
+    return box;
+  }
+  if(s.phase==='hit'){
+    const t=sum(s.hands[p]);
+    const box=el(`<div class="panel"><p class="prompt">${esc(N(p))}, HIT? STAY?</p>
+      <p class="hint">내 합 ${t} / 한계 ${s.limit}. HIT로 받은 카드는 모두에게 공개됩니다. STAY하면 이번 판은 더 받지 않습니다.${s.stayed[o]?` ${esc(N(o))}은(는) 이미 STAY.`:''}</p>
+      <div class="btns"><button class="primary" id="hit">HIT · 1장 더</button><button id="stay">STAY · 그만</button></div></div>`);
+    box.querySelector('#hit').onclick=()=>{hitStay('hit');render()};
+    box.querySelector('#stay').onclick=()=>{hitStay('stay');render()};
+    return box;
+  }
+  if(s.phase==='show'||s.phase==='over'){
+    const r=s.result;
+    const head=r.win===null?'무승부':`${esc(N(r.win))} 승리`;
+    const over=s.phase==='over';
+    const box=el(`<div class="panel" style="text-align:center">
+      <div class="result">${over?`${esc(N(O(r.loser)))} 최종 우승`:head}</div>
+      <p class="hint">${esc(r.why)}${r.win!==null?` · 판돈 ${r.pot}개`:''}${over?`<br>${esc(N(r.loser))}의 칩이 0개가 되어 탈락했습니다.`:''}</p>
+      ${over?`<button class="primary" id="again">같은 이름으로 다시 하기</button>`:`<button class="primary" id="next">다음 라운드</button>`}</div>`);
+    if(over)box.querySelector('#again').onclick=()=>{const n=s.names,st=s.start;s=freshGame(n,st);newRound();render()};
+    else box.querySelector('#next').onclick=()=>{afterShow();render()};
+    return box;
+  }
+  return el('<div></div>');
+}
+
+function tail(app){
+  app.append(el(`<div class="panel"><ol class="log">${s.log.map(t=>`<li>${esc(t)}</li>`).join('')||'<li>아직 기록이 없습니다</li>'}</ol></div>`));
+  const f=el(`<div class="btns"><button class="small ghost" id="reset" style="flex:0 0 auto">처음 화면으로</button></div>`);
+  let armed=false;
+  f.querySelector('#reset').onclick=e=>{
+    if(!armed){armed=true;e.target.textContent='정말 그만할까요? 한 번 더 누르세요';return}
+    const n=s.names;s=freshGame(n,30);render();
+  };
+  app.append(f);
+  app.append(rulesEl());
+}
+function rulesEl(){
+  return el(`<details class="panel"><summary>규칙 보기</summary><ul>
+    <li>숫자 카드 35장: 7(1장) 6(2) 5(3) 4(4) 3(5) 2(6) 1(7) −1(7). 매 라운드 새로 섞습니다.</li>
+    <li>각자 칩 30개로 시작. 8면체 주사위(5~12)가 이번 판의 한계 숫자를 정합니다.</li>
+    <li>기본 베팅은 1개로 시작해 3라운드마다 1개씩 커집니다.</li>
+    <li>카드 3장을 받고 그중 1장만 골라 공개합니다.</li>
+    <li>1차 베팅: 체크·콜·레이즈·포기. 한 번에 걸 수 있는 최대는 칩이 더 적은 사람의 칩 수입니다.</li>
+    <li>HIT는 1장 더(공개), STAY는 이번 판 그만. 둘 다 STAY하거나 덱이 떨어질 때까지 번갈아 합니다.</li>
+    <li>2차 베팅 후 모두 공개. 한계를 넘지 않은 사람 중 가장 가까운 사람이 판돈을 가져갑니다.</li>
+    <li>합이 같으면 카드가 많은 쪽 승리, 그것도 같으면 나눔. 둘 다 넘으면 나눔.</li>
+    <li>선은 라운드마다 바뀝니다. 칩이 0개가 되면 탈락, 남은 사람이 우승.</li>
+  </ul></details>`);
+}
+function renderSetup(app){
+  const box=el(`<form class="panel" id="f">
+    <p class="prompt">한 대의 휴대폰을 번갈아 넘기며 둘이 하는 게임입니다.</p>
+    <div class="row2"><label for="n0">플레이어 1<input id="n0" value="${esc(s.names[0])}" maxlength="8" required></label>
+    <label for="n1">플레이어 2<input id="n1" value="${esc(s.names[1])}" maxlength="8" required></label></div>
+    <label for="st">시작 칩<input id="st" type="number" min="5" max="100" value="${s.start||30}"></label>
+    <button class="primary" type="submit">게임 시작</button></form>`);
+  box.onsubmit=e=>{e.preventDefault();
+    const n=[box.querySelector('#n0').value.trim()||'나',box.querySelector('#n1').value.trim()||'준오'];
+    const st=Math.max(5,Math.min(100,parseInt(box.querySelector('#st').value)||30));
+    s=freshGame(n,st);newRound();render()};
+  app.append(box);app.append(rulesEl());
+}
+
+s=load()||freshGame(['나','준오'],30);
+if(!s||!s.phase||!s.names)s=freshGame(['나','준오'],30);
+// never resume straight into someone's hidden cards
+if(s.viewer!=='all')s.viewer=null;
+render();
+</script>
