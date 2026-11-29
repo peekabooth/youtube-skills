@@ -274,6 +274,7 @@ function render(){
   if(mode==='blocked'){
     const box=el(`<div class="panel handoff"><div class="who" style="font-size:26px">각자 휴대폰으로 할 수 없어요</div>
       <p class="hint">지금 이 링크를 '보기' 권한으로 열었어요. 보기 권한으로는 게임에 참가할 수 없어요.<br>링크를 보낸 사람이 공유 메뉴에서 내 이메일을 <b>편집</b> 권한으로 초대해야 해요.<br>초대받은 뒤 claude.ai에 로그인한 상태로 이 링크를 다시 열어 주세요.</p>
+      <p class="link">확인 코드: 저장소 ${db?'O':'X'} · 계정 ${uid?'O':'X'} · 쓰기 ${canWrite===true?'O':canWrite===false?'X':'?'}</p>
       <button id="tolocal2">대신 이 휴대폰 하나로 번갈아 하기</button></div>`);
     box.querySelector('#tolocal2').onclick=()=>startLocal();
     app.append(box);app.append(rulesEl());return}
